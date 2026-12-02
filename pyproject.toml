@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sglang-radix-graph-probe"
+version = "0.1.0"
+
+[project.entry-points."sglang.srt.plugins"]
+radix_graph_probe = "radix_graph_probe:load"
+
+[tool.setuptools]
+py-modules = ["radix_graph_probe"]

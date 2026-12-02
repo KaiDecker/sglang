@@ -1,0 +1,18 @@
+RADIX_PROBE_ENV {"source": "<candidate>/python/sglang/__init__.py", "model": "<qwen3-0.6b>", "gpu": "NVIDIA GeForce RTX 4060", "cc": [8, 9], "torch_cuda": "13.0", "versions": {"torch": "2.14.1", "triton": "3.8.0", "sglang-kernel": "0.4.11", "flashinfer-python": "0.7.5.post1", "transformers": "5.19.0"}}
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:01<00:00,  1.37s/it]Multi-thread loading shards: 100% Completed | 1/1 [00:01<00:00,  1.37s/it]
+  0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=5.55 GB):   0%|          | 0/1 [00:00<?, ?it/s]Capturing batches (bs=1 avail_mem=5.55 GB): 100%|██████████| 1/1 [00:01<00:00,  1.44s/it]Capturing batches (bs=1 avail_mem=5.55 GB): 100%|██████████| 1/1 [00:01<00:00,  1.44s/it]
+RADIX_PROBE_REPLAY {"count": 1, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 2, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 3, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 4, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 5, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 6, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 7, "before": null, "after": null, "peak_allocated_bytes": 1358554624, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 8, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 9, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 10, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 11, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 12, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 13, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_REPLAY {"count": 14, "before": null, "after": null, "peak_allocated_bytes": 1358558720, "peak_reserved_bytes": 1486880768}
+RADIX_PROBE_RESULTS [{"ids": [266, 11, 358, 2776, 14589, 369, 279, 60009], "logprobs": [-0.4095178544521332, -0.9776197671890259, -1.4206228256225586, -1.3888527154922485, -2.264667510986328, -1.0312106609344482, -0.6327636241912842, -1.8657410144805908]}, {"ids": [279, 6722, 315, 279, 3146, 13, 576, 6722], "logprobs": [-1.7653976678848267, -2.2168784141540527, -0.29085439443588257, -0.8639005422592163, -1.4939002990722656, -1.8483574390411377, -1.5328596830368042, -0.3721109926700592]}]

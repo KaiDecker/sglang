@@ -1,0 +1,19 @@
+RADIX_PROBE_ENV {"source": "<candidate>/python/sglang/__init__.py", "model": "<qwen3-0.6b>", "gpu": "NVIDIA GeForce RTX 4060", "cc": [8, 9], "torch_cuda": "13.0", "versions": {"torch": "2.14.1", "triton": "3.8.0", "sglang-kernel": "0.4.11", "flashinfer-python": "0.7.5.post1", "transformers": "5.19.0"}}
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:00<00:00,  1.25it/s]Multi-thread loading shards: 100% Completed | 1/1 [00:00<00:00,  1.25it/s]
+RADIX_PROBE_PREPARE 21567273472 True
+RADIX_PROBE_FACTORY {"peak_allocated_bytes": 1339277824, "peak_reserved_bytes": 1440743424}
+RADIX_PROBE_EAGER 1 {"peak_allocated_bytes": 1349151744, "peak_reserved_bytes": 1463812096}
+RADIX_PROBE_EAGER 2 {"peak_allocated_bytes": 1350026240, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 3 {"peak_allocated_bytes": 1350026752, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 4 {"peak_allocated_bytes": 1350026752, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 5 {"peak_allocated_bytes": 1350026752, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 6 {"peak_allocated_bytes": 1350026752, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 7 {"peak_allocated_bytes": 1350026752, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 8 {"peak_allocated_bytes": 1350026752, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 9 {"peak_allocated_bytes": 1350027264, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 10 {"peak_allocated_bytes": 1350027776, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 11 {"peak_allocated_bytes": 1350027776, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 12 {"peak_allocated_bytes": 1350027776, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 13 {"peak_allocated_bytes": 1350027776, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_EAGER 14 {"peak_allocated_bytes": 1350027776, "peak_reserved_bytes": 1465909248}
+RADIX_PROBE_RESULTS [{"ids": [266, 11, 358, 2776, 14589, 369, 279, 60009], "logprobs": [-0.4095178544521332, -0.9776197671890259, -1.4206228256225586, -1.3888527154922485, -2.264667510986328, -1.0312106609344482, -0.6327636241912842, -1.8657410144805908]}, {"ids": [279, 6722, 315, 279, 3146, 13, 576, 6722], "logprobs": [-1.7653976678848267, -2.2168784141540527, -0.29085439443588257, -0.8639005422592163, -1.4939002990722656, -1.8483574390411377, -1.5328596830368042, -0.3721109926700592]}]

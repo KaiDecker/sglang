@@ -1,0 +1,350 @@
+diff --git a/python/sglang/srt/managers/tp_worker.py b/python/sglang/srt/managers/tp_worker.py
+index 9aaf89eb71..0356a303f7 100644
+--- a/python/sglang/srt/managers/tp_worker.py
++++ b/python/sglang/srt/managers/tp_worker.py
+@@ -452,7 +452,12 @@ class TpModelWorker(BaseTpWorker):
+             mr.init_attention_backends()
+ 
+     def init_cuda_graphs(self, capture_decode_cuda_graph: bool = True):
+-        """Capture cuda graphs for all model runners."""
++        """Prepare the cache backend, then initialize all runner graphs."""
++        from sglang.srt.mem_cache.registry import prepare_radix_cache_worker
++
++        prepare_radix_cache_worker(
++            self, capture_decode_cuda_graph=capture_decode_cuda_graph
++        )
+         self.model_runner.init_cuda_graphs(
+             capture_decode_cuda_graph=capture_decode_cuda_graph
+         )
+diff --git a/python/sglang/srt/mem_cache/registry.py b/python/sglang/srt/mem_cache/registry.py
+index 691d9b8748..82d01e1a76 100644
+--- a/python/sglang/srt/mem_cache/registry.py
++++ b/python/sglang/srt/mem_cache/registry.py
+@@ -6,6 +6,8 @@ chain is used to pick a cache implementation.
+ To plug in a custom backend, register it under a string name via
+ `register_radix_cache_backend(name, factory)`, then select it with
+ `--radix-cache-backend <name>` (the flag accepts only registered names).
++Pass `prepare_worker` when the backend needs worker resources in place
++before graph initialization. The factory still builds the tree cache later.
+ """
+ 
+ from __future__ import annotations
+@@ -15,6 +17,8 @@ import logging
+ from dataclasses import dataclass
+ from typing import TYPE_CHECKING, Any, Callable, Optional
+ 
++import msgspec
++
+ from sglang.srt.hardware_backend.mlx.runtime import use_mlx
+ from sglang.srt.layers.cp.base import is_cp_sharded_padded
+ from sglang.srt.mem_cache.base_prefix_cache import BasePrefixCache
+@@ -28,6 +32,7 @@ from sglang.srt.runtime_context import (
+ 
+ if TYPE_CHECKING:
+     from sglang.srt.configs.model_config import ModelConfig
++    from sglang.srt.managers.tp_worker import TpModelWorker
+     from sglang.srt.mem_cache.unified_radix_cache import UnifiedRadixCache
+     from sglang.srt.server_args import ServerArgs
+ 
+@@ -55,15 +60,39 @@ class TreeCacheBuildContext:
+ 
+ RadixCacheFactory = Callable[[TreeCacheBuildContext], BasePrefixCache]
+ 
+-_RADIX_CACHE_REGISTRY: dict[str, RadixCacheFactory] = {}
++
++class _RadixCacheBackend(msgspec.Struct, frozen=True):
++    factory: RadixCacheFactory
++    prepare_worker: Callable[[TpModelWorker, bool], None] | None
+ 
+ 
+-def register_radix_cache_backend(name: str, factory: RadixCacheFactory) -> None:
+-    """Register a radix-cache factory under `name`.
++_RADIX_CACHE_REGISTRY: dict[str, _RadixCacheBackend] = {}
+ 
+-    Raises ValueError if `name` is empty/whitespace-only or already
+-    registered.
++
++def register_radix_cache_backend(
++    name: str,
++    factory: RadixCacheFactory,
++    *,
++    prepare_worker: Callable[[TpModelWorker, bool], None] | None = None,
++) -> None:
++    """Register a factory and an optional worker preparation callback.
++
++    Registration works before runtime configuration is published. For the
++    selected backend, `prepare_worker(worker, capture_decode_cuda_graph)` runs
++    once at the start of each `TpModelWorker.init_cuda_graphs` call, including
++    when the capture argument is False. An exception stops this call before
++    any runner initializes graphs.
++
++    The backend owns any resources it installs and must tolerate repeated
++    preparation of the same worker. Direct runner recapture and
++    `ensure_decode_cuda_graphs` do not invoke this callback.
++
++    Raises ValueError for a blank or duplicate name and TypeError for a
++    non-string name, non-callable factory, or non-callable callback other
++    than None.
+     """
++    if not isinstance(name, str):
++        raise TypeError("radix cache backend name must be a string")
+     if not name.strip():
+         raise ValueError(
+             f"register_radix_cache_backend: name must be non-empty, got {name!r}"
+@@ -72,17 +101,47 @@ def register_radix_cache_backend(name: str, factory: RadixCacheFactory) -> None:
+         raise ValueError(
+             f"register_radix_cache_backend: {name!r} is already registered"
+         )
+-    _RADIX_CACHE_REGISTRY[name] = factory
++    if not callable(factory):
++        raise TypeError("radix cache backend factory must be callable")
++    if prepare_worker is not None and not callable(prepare_worker):
++        raise TypeError("prepare_worker must be callable or None")
++    _RADIX_CACHE_REGISTRY[name] = _RadixCacheBackend(
++        factory=factory, prepare_worker=prepare_worker
++    )
+ 
+ 
+ def get_radix_cache_factory(name: str) -> Optional[RadixCacheFactory]:
+-    return _RADIX_CACHE_REGISTRY.get(name)
++    backend = _RADIX_CACHE_REGISTRY.get(name)
++    return backend.factory if backend is not None else None
+ 
+ 
+ def registered_radix_cache_backends() -> list[str]:
+     return list(_RADIX_CACHE_REGISTRY.keys())
+ 
+ 
++def _resolve_radix_cache_backend(name: str) -> _RadixCacheBackend:
++    backend = _RADIX_CACHE_REGISTRY.get(name)
++    if backend is None:
++        raise ValueError(
++            f"--radix-cache-backend={name!r} is not registered. "
++            f"Registered backends: {registered_radix_cache_backends()}. "
++            "External backends must call register_radix_cache_backend(...) at import time."
++        )
++    return backend
++
++
++def prepare_radix_cache_worker(
++    worker: TpModelWorker, *, capture_decode_cuda_graph: bool
++) -> None:
++    """Dispatch preparation for the backend selected by the runtime."""
++    name = get_memory().radix_cache_backend
++    if not name:
++        return
++    backend = _resolve_radix_cache_backend(name)
++    if backend.prepare_worker is not None:
++        backend.prepare_worker(worker, capture_decode_cuda_graph)
++
++
+ def default_radix_cache_factory(ctx: TreeCacheBuildContext) -> BasePrefixCache:
+     """Built-in Radix Cache selection chain."""
+     params = ctx.params
+@@ -284,14 +343,7 @@ def create_tree_cache(ctx: TreeCacheBuildContext) -> BasePrefixCache:
+     """Route to the matching factory to construct Radix Cache."""
+     name = get_memory().radix_cache_backend
+     if name:
+-        factory = get_radix_cache_factory(name)
+-        if factory is None:
+-            raise ValueError(
+-                f"--radix-cache-backend={name!r} is not registered. "
+-                f"Registered backends: {registered_radix_cache_backends()}. "
+-                "External backends must call register_radix_cache_backend(...) at import time."
+-            )
+-        cache = factory(ctx)
++        cache = _resolve_radix_cache_backend(name).factory(ctx)
+         source = f"registered({name!r})"
+     else:
+         cache = default_radix_cache_factory(ctx)
+diff --git a/test/registered/unit/mem_cache/test_registry.py b/test/registered/unit/mem_cache/test_registry.py
+index d479c8bc55..5d4cd72e16 100644
+--- a/test/registered/unit/mem_cache/test_registry.py
++++ b/test/registered/unit/mem_cache/test_registry.py
+@@ -8,8 +8,9 @@ register_cpu_ci(est_time=11, suite="base-a-test-cpu")
+ 
+ import unittest
+ from types import SimpleNamespace
+-from unittest.mock import MagicMock, patch
++from unittest.mock import MagicMock, call, patch
+ 
++from sglang.srt.managers.tp_worker import TpModelWorker
+ from sglang.srt.mem_cache.hicache_storage import PoolName
+ from sglang.srt.mem_cache.kv.decl import STATE_PART
+ from sglang.srt.mem_cache.kv.router import KVLayerRouter
+@@ -19,6 +20,7 @@ from sglang.srt.mem_cache.registry import (
+     create_tree_cache,
+     default_radix_cache_factory,
+     get_radix_cache_factory,
++    prepare_radix_cache_worker,
+     register_radix_cache_backend,
+     registered_radix_cache_backends,
+ )
+@@ -115,9 +117,165 @@ class TestRegisterRadixCacheBackend(_RegistryIsolationMixin, CustomTestCase):
+         self.assertIn("oss_unit_test", registered_radix_cache_backends())
+ 
+     def test_duplicate_registration_raises(self):
+-        register_radix_cache_backend("dupe", MagicMock())
++        factory, preparer = MagicMock(), MagicMock()
++        register_radix_cache_backend("dupe", factory, prepare_worker=preparer)
+         with self.assertRaises(ValueError):
+-            register_radix_cache_backend("dupe", MagicMock())
++            register_radix_cache_backend(
++                "dupe", MagicMock(), prepare_worker=MagicMock()
++            )
++        self.assertIs(get_radix_cache_factory("dupe"), factory)
++        _publish(self, radix_cache_backend="dupe")
++        worker = object()
++        prepare_radix_cache_worker(worker, capture_decode_cuda_graph=True)
++        preparer.assert_called_once_with(worker, True)
++
++    def test_registration_does_not_read_configuration_or_prepare_worker(self):
++        factory, preparer = MagicMock(), MagicMock()
++        with patch(
++            "sglang.srt.mem_cache.registry.get_memory",
++            side_effect=AssertionError("runtime configuration is not published"),
++        ):
++            register_radix_cache_backend(
++                "early_plugin", factory, prepare_worker=preparer
++            )
++        self.assertIs(get_radix_cache_factory("early_plugin"), factory)
++        factory.assert_not_called()
++        preparer.assert_not_called()
++
++    def test_invalid_preparer_does_not_reserve_backend_name(self):
++        with self.assertRaisesRegex(TypeError, "prepare_worker must be callable"):
++            register_radix_cache_backend(
++                "invalid_preparer", MagicMock(), prepare_worker=object()
++            )
++        self.assertIsNone(get_radix_cache_factory("invalid_preparer"))
++        self.assertNotIn("invalid_preparer", registered_radix_cache_backends())
++        factory, preparer = MagicMock(), MagicMock()
++        register_radix_cache_backend(
++            "invalid_preparer", factory, prepare_worker=preparer
++        )
++        self.assertIs(get_radix_cache_factory("invalid_preparer"), factory)
++
++    def test_invalid_name_and_factory_are_rejected(self):
++        with self.assertRaisesRegex(TypeError, "name must be a string"):
++            register_radix_cache_backend(None, MagicMock())
++        with self.assertRaisesRegex(ValueError, "name must be non-empty"):
++            register_radix_cache_backend(" ", MagicMock())
++        with self.assertRaisesRegex(TypeError, "factory must be callable"):
++            register_radix_cache_backend("invalid_factory", object())
++        self.assertNotIn("invalid_factory", registered_radix_cache_backends())
++
++
++class TestPrepareRadixCacheWorker(_RegistryIsolationMixin, CustomTestCase):
++    def test_uses_published_backend(self):
++        selected, other = MagicMock(), MagicMock()
++        register_radix_cache_backend("selected", MagicMock(), prepare_worker=selected)
++        register_radix_cache_backend("other", MagicMock(), prepare_worker=other)
++        _publish(self, radix_cache_backend="selected")
++        worker = SimpleNamespace(
++            server_args=SimpleNamespace(radix_cache_backend="other")
++        )
++
++        prepare_radix_cache_worker(worker, capture_decode_cuda_graph=False)
++
++        selected.assert_called_once_with(worker, False)
++        other.assert_not_called()
++
++    def test_default_and_factory_only_backends_need_no_preparation(self):
++        factory = MagicMock()
++        unselected_preparer = MagicMock()
++        register_radix_cache_backend("factory_only", factory)
++        register_radix_cache_backend(
++            "unselected", MagicMock(), prepare_worker=unselected_preparer
++        )
++        runner = MagicMock()
++        worker = SimpleNamespace(model_runner=runner, model_runner_list=[runner])
++        for name in (None, "factory_only"):
++            with self.subTest(backend=name):
++                _publish(self, radix_cache_backend=name)
++                TpModelWorker.init_cuda_graphs(worker)
++        self.assertEqual(
++            runner.init_cuda_graphs.call_args_list,
++            [call(capture_decode_cuda_graph=True)] * 2,
++        )
++        factory.assert_not_called()
++        unselected_preparer.assert_not_called()
++
++    def test_prepares_each_worker_before_its_runners_on_repeated_calls(self):
++        events = MagicMock()
++        factory = MagicMock()
++        register_radix_cache_backend("ordered", factory, prepare_worker=events.prepare)
++        _publish(self, radix_cache_backend="ordered")
++        workers = {}
++        for name in ("first", "second"):
++            worker_events = getattr(events, name)
++            runners = [worker_events.primary, worker_events.secondary]
++            workers[name] = SimpleNamespace(
++                model_runner=runners[0], model_runner_list=runners
++            )
++
++        for capture in (True, False, True):
++            for name, worker in workers.items():
++                with self.subTest(worker=name, capture=capture):
++                    events.reset_mock()
++                    TpModelWorker.init_cuda_graphs(
++                        worker, capture_decode_cuda_graph=capture
++                    )
++                    worker_calls = getattr(call, name)
++                    self.assertEqual(
++                        events.mock_calls,
++                        [
++                            call.prepare(worker, capture),
++                            worker_calls.primary.init_cuda_graphs(
++                                capture_decode_cuda_graph=capture
++                            ),
++                            worker_calls.secondary.init_cuda_graphs(
++                                capture_decode_cuda_graph=capture
++                            ),
++                        ],
++                    )
++        factory.assert_not_called()
++
++    def test_ensure_decode_graphs_does_not_prepare_worker(self):
++        preparer = MagicMock()
++        register_radix_cache_backend("selected", MagicMock(), prepare_worker=preparer)
++        _publish(self, radix_cache_backend="selected")
++        runner = MagicMock()
++        worker = SimpleNamespace(model_runner=runner, model_runner_list=[runner])
++
++        TpModelWorker.ensure_decode_cuda_graphs(worker, [1])
++
++        runner.ensure_decode_cuda_graphs.assert_called_once_with([1])
++        preparer.assert_not_called()
++
++    def test_unknown_backend_or_preparer_error_stops_before_all_runners(self):
++        error = RuntimeError("prepare failed")
++        register_radix_cache_backend(
++            "failing",
++            MagicMock(),
++            prepare_worker=MagicMock(side_effect=error),
++        )
++        for backend, expected in (("unknown", ValueError), ("failing", RuntimeError)):
++            for capture in (True, False):
++                with self.subTest(backend=backend, capture=capture):
++                    _publish(self, radix_cache_backend=backend)
++                    runners = [MagicMock(), MagicMock()]
++                    worker = SimpleNamespace(
++                        model_runner=runners[0], model_runner_list=runners
++                    )
++
++                    with self.assertRaises(expected) as caught:
++                        TpModelWorker.init_cuda_graphs(
++                            worker, capture_decode_cuda_graph=capture
++                        )
++
++                    if backend == "failing":
++                        self.assertIs(caught.exception, error)
++                    else:
++                        self.assertIn(
++                            "--radix-cache-backend='unknown'", str(caught.exception)
++                        )
++                    for runner in runners:
++                        runner.init_cuda_graphs.assert_not_called()
+ 
+ 
+ class TestCreateTreeCacheRouting(_RegistryIsolationMixin, CustomTestCase):
